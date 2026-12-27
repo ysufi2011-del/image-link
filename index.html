@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رابط صورتك</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px 16px}
+main{max-width:520px;margin:auto}
+h1{text-align:center;font-size:1.6rem}
+#drop{display:block;border:2px dashed #38bdf8;border-radius:16px;padding:40px 16px;text-align:center;cursor:pointer}
+#drop.over{background:#1e293b}
+#drop:focus-within{outline:3px solid #fff}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+#status{text-align:center;min-height:1.5em}
+.card{background:#1e293b;border-radius:12px;padding:12px;margin-top:12px}
+.card img{max-width:100%;max-height:220px;display:block;margin:0 auto 8px;border-radius:8px}
+.row{display:flex;gap:8px}
+.row input{flex:1;min-width:0;direction:ltr;padding:8px;border-radius:8px;border:0}
+button{border:0;border-radius:8px;padding:8px 14px;background:#38bdf8;color:#0f172a;font-weight:bold;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+  <h1>حوّل صورتك لرابط</h1>
+  <label id="drop">
+    اضغط لاختيار الصور أو اسحبها هنا<br><small>الحد الأقصى 10 ميجا للصورة</small>
+    <input id="file" type="file" accept="image/*,.heic,.heif" multiple>
+  </label>
+  <p id="status" role="status"></p>
+  <div id="list"></div>
+</main>
+<script>
+// ====== اكتب بياناتك من Cloudinary هنا ======
+const CLOUD_NAME = "kfueutjo";
+const UPLOAD_PRESET = "my_images";
+// ============================================
+const MAX = 10 * 1024 * 1024;
+const $ = id => document.getElementById(id);
+let saved = [];
+try { saved = JSON.parse(localStorage.getItem("links")) || []; } catch {}
+
+function addCard(url) {
+  const card = document.createElement("div");
+  card.className = "card";
+  const img = document.createElement("img");
+  img.src = url; img.alt = "الصورة المرفوعة";
+  const row = document.createElement("div");
+  row.className = "row";
+  const input = document.createElement("input");
+  input.value = url; input.readOnly = true;
+  const btn = document.createElement("button");
+  btn.textContent = "نسخ";
+  btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(url); btn.textContent = "تم ✓"; }
+    catch { input.select(); btn.textContent = "انسخ يدويًا"; }
+  };
+  row.append(input, btn);
+  card.append(img, row);
+  $("list").prepend(card);
+}
+
+async function upload(files) {
+  if (CLOUD_NAME.startsWith("PUT_") || UPLOAD_PRESET.startsWith("PUT_")) {
+    $("status").textContent = "لازم تكتب بيانات Cloudinary في الكود الأول";
+    return;
+  }
+  const errors = [];
+  for (const file of files) {
+    if (file.size > MAX) { errors.push(file.name + ": أكبر من 10 ميجا"); continue; }
+    $("status").textContent = "جاري رفع " + file.name + " ...";
+    const data = new FormData();
+    data.append("file", file);
+    data.append("upload_preset", UPLOAD_PRESET);
+    try {
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`, { method: "POST", body: data });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error?.message || res.status);
+      let url = json.secure_url;
+      // صيغ مش كل المتصفحات بتعرضها
+      if (["heic", "heif", "tif", "tiff"].includes(json.format))
+        url = url.replace("/upload/", "/upload/f_auto,q_auto/");
+      addCard(url);
+      saved.push(url);
+      try { localStorage.setItem("links", JSON.stringify(saved)); } catch {}
+    } catch (e) {
+      errors.push(file.name + ": " + e.message);
+    }
+  }
+  $("status").textContent = errors.length ? "فشل: " + errors.join(" | ") : "تم الرفع ✓";
+}
+
+$("file").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
+const drop = $("drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); upload([...e.dataTransfer.files]); };
+saved.forEach(addCard);
+</script>
+</body>
+</html>
